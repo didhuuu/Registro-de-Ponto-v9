@@ -25,19 +25,58 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Extrair projeto
+      - name: Localizar e extrair ZIP
+        id: extrair
+        shell: bash
         run: |
+          ZIP=$(find . -type f -iname "*.zip" \
+            -not -path "./.git/*" | head -n 1)
+
+          if [ -z "$ZIP" ]; then
+            echo "ERRO: Nenhum arquivo ZIP encontrado."
+            echo "Arquivos na raiz:"
+            ls -la
+            exit 1
+          fi
+
+          echo "ZIP encontrado: $ZIP"
           mkdir -p projeto
-          unzip -o Registro-de-Ponto-v9.zip -d projeto
+          unzip -oq "$ZIP" -d projeto
+
+      - name: Localizar projeto Android
+        id: projeto
+        shell: bash
+        run: |
+          SETTINGS=$(find projeto -type f \
+            \( -name "settings.gradle" -o -name "settings.gradle.kts" \) \
+            | head -n 1)
+
+          if [ -z "$SETTINGS" ]; then
+            echo "ERRO: settings.gradle nao encontrado."
+            find projeto -maxdepth 5 -type f | head -n 100
+            exit 1
+          fi
+
+          DIR=$(dirname "$SETTINGS")
+          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+          echo "Projeto: $DIR"
 
       - name: Compilar aplicativo
+        env:
+          PROJECT_DIR: ${{ steps.projeto.outputs.dir }}
         run: |
-          cd projeto/RegistroDePonto
-          gradle assembleDebug
+          cd "$PROJECT_DIR"
 
-      - name: Disponibilizar APK
+          if [ -f gradlew ]; then
+            chmod +x gradlew
+            ./gradlew assembleDebug
+          else
+            gradle assembleDebug
+          fi
+
+      - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
           name: Registro-de-Ponto-APK
-          path: projeto/RegistroDePonto/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ steps.projeto.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
