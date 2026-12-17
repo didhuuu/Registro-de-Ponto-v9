@@ -32,15 +32,15 @@ jobs:
             -not -path "./.git/*" | head -n 1)
 
           if [ -z "$ZIP" ]; then
-            echo "ERRO: Nenhum arquivo ZIP encontrado."
+            echo "ERRO: Arquivo ZIP nao encontrado."
             exit 1
           fi
 
-          echo "ZIP encontrado: $ZIP"
           mkdir -p projeto
           unzip -oq "$ZIP" -d projeto
+          echo "ZIP extraido: $ZIP"
 
-      - name: Corrigir cursor do campo de horario
+      - name: Corrigir cursor do horario
         shell: bash
         run: |
           python3 <<'PY'
@@ -54,21 +54,25 @@ jobs:
           arquivo = arquivos[0]
           codigo = arquivo.read_text(encoding="utf-8")
 
-          antigo = """val cursor = (digitsBeforeCursor + if (digitsBeforeCursor >= 2) 1 else 0)
-                              .coerceIn(0, formatted.length)"""
+          alvo = "selection = TextRange(cursor)"
+          correcao = "selection = TextRange(formatted.length)"
 
-          novo = """val cursor = formatted.length"""
+          quantidade = codigo.count(alvo)
 
-          if antigo not in codigo:
+          if quantidade != 1:
               raise SystemExit(
-                  "ERRO: Trecho original do cursor nao encontrado. "
-                  "Nenhuma alteracao foi aplicada."
+                  f"ERRO: Esperava encontrar uma ocorrencia do cursor, "
+                  f"mas encontrei {quantidade}."
               )
 
-          codigo = codigo.replace(antigo, novo, 1)
+          codigo = codigo.replace(alvo, correcao, 1)
           arquivo.write_text(codigo, encoding="utf-8")
 
-          print("Cursor corrigido com sucesso em:", arquivo)
+          if correcao not in codigo:
+              raise SystemExit("ERRO: A correcao nao foi confirmada.")
+
+          print("SUCESSO: Cursor ajustado no MainActivity.kt")
+          print("Arquivo:", arquivo)
           PY
 
       - name: Localizar projeto Android
@@ -86,7 +90,7 @@ jobs:
 
           DIR=$(dirname "$SETTINGS")
           echo "dir=$DIR" >> "$GITHUB_OUTPUT"
-          echo "Projeto encontrado em: $DIR"
+          echo "Projeto encontrado: $DIR"
 
       - name: Compilar APK
         env:
@@ -109,10 +113,10 @@ jobs:
         run: |
           APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
 
-          if [ ! -f "$APK" ]; then
+          test -f "$APK" || {
             echo "ERRO: APK nao foi gerado."
             exit 1
-          fi
+          }
 
           ls -lh "$APK"
 
