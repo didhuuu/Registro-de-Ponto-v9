@@ -25,17 +25,18 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Localizar e extrair ZIP
-        id: extrair
+      - name: Configurar Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Localizar e extrair projeto
         shell: bash
         run: |
-          ZIP=$(find . -type f -iname "*.zip" \
-            -not -path "./.git/*" | head -n 1)
+          ZIP=$(find . -maxdepth 2 -type f -iname "*.zip" | head -n 1)
 
           if [ -z "$ZIP" ]; then
-            echo "ERRO: Nenhum arquivo ZIP encontrado."
-            echo "Arquivos na raiz:"
-            ls -la
+            echo "ERRO: Arquivo ZIP nao encontrado."
             exit 1
           fi
 
@@ -53,28 +54,36 @@ jobs:
 
           if [ -z "$SETTINGS" ]; then
             echo "ERRO: settings.gradle nao encontrado."
-            find projeto -maxdepth 5 -type f | head -n 100
+            find projeto -maxdepth 5 -type f
             exit 1
           fi
 
           DIR=$(dirname "$SETTINGS")
           echo "dir=$DIR" >> "$GITHUB_OUTPUT"
-          echo "Projeto: $DIR"
+          echo "Projeto encontrado em: $DIR"
 
-      - name: Compilar aplicativo
+      - name: Compilar APK
+        env:
+          PROJECT_DIR: ${{ steps.projeto.outputs.dir }}
+        shell: bash
+        run: |
+          cd "$PROJECT_DIR"
+          gradle --no-daemon clean assembleDebug
+
+      - name: Verificar APK
         env:
           PROJECT_DIR: ${{ steps.projeto.outputs.dir }}
         run: |
-          cd "$PROJECT_DIR"
+          APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
 
-          if [ -f gradlew ]; then
-            chmod +x gradlew
-            ./gradlew assembleDebug
-          else
-            gradle assembleDebug
+          if [ ! -f "$APK" ]; then
+            echo "ERRO: APK nao foi gerado."
+            exit 1
           fi
 
-      - name: Publicar APK
+          ls -lh "$APK"
+
+      - name: Disponibilizar APK
         uses: actions/upload-artifact@v4
         with:
           name: Registro-de-Ponto-APK
