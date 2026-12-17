@@ -25,24 +25,51 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Configurar Gradle 8.9
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-
-      - name: Localizar e extrair projeto
+      - name: Localizar e extrair ZIP
         shell: bash
         run: |
-          ZIP=$(find . -maxdepth 2 -type f -iname "*.zip" | head -n 1)
+          ZIP=$(find . -maxdepth 2 -type f -iname "*.zip" \
+            -not -path "./.git/*" | head -n 1)
 
           if [ -z "$ZIP" ]; then
-            echo "ERRO: Arquivo ZIP nao encontrado."
+            echo "ERRO: Nenhum arquivo ZIP encontrado."
             exit 1
           fi
 
           echo "ZIP encontrado: $ZIP"
           mkdir -p projeto
           unzip -oq "$ZIP" -d projeto
+
+      - name: Corrigir cursor do campo de horario
+        shell: bash
+        run: |
+          python3 <<'PY'
+          from pathlib import Path
+
+          arquivos = list(Path("projeto").rglob("MainActivity.kt"))
+
+          if not arquivos:
+              raise SystemExit("ERRO: MainActivity.kt nao encontrado.")
+
+          arquivo = arquivos[0]
+          codigo = arquivo.read_text(encoding="utf-8")
+
+          antigo = """val cursor = (digitsBeforeCursor + if (digitsBeforeCursor >= 2) 1 else 0)
+                              .coerceIn(0, formatted.length)"""
+
+          novo = """val cursor = formatted.length"""
+
+          if antigo not in codigo:
+              raise SystemExit(
+                  "ERRO: Trecho original do cursor nao encontrado. "
+                  "Nenhuma alteracao foi aplicada."
+              )
+
+          codigo = codigo.replace(antigo, novo, 1)
+          arquivo.write_text(codigo, encoding="utf-8")
+
+          print("Cursor corrigido com sucesso em:", arquivo)
+          PY
 
       - name: Localizar projeto Android
         id: projeto
@@ -54,7 +81,6 @@ jobs:
 
           if [ -z "$SETTINGS" ]; then
             echo "ERRO: settings.gradle nao encontrado."
-            find projeto -maxdepth 5 -type f
             exit 1
           fi
 
@@ -68,7 +94,14 @@ jobs:
         shell: bash
         run: |
           cd "$PROJECT_DIR"
-          gradle --no-daemon clean assembleDebug
+
+          if [ ! -f gradlew ]; then
+            echo "ERRO: Gradle Wrapper nao encontrado."
+            exit 1
+          fi
+
+          chmod +x gradlew
+          ./gradlew --no-daemon clean assembleDebug
 
       - name: Verificar APK
         env:
