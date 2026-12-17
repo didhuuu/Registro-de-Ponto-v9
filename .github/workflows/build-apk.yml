@@ -25,6 +25,11 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Configurar Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
       - name: Localizar e extrair ZIP
         shell: bash
         run: |
@@ -58,8 +63,7 @@ jobs:
               count = code.count(old)
               if count != 1:
                   raise SystemExit(
-                      f"ERRO: trecho '{description}' deveria aparecer uma vez; "
-                      f"encontrado: {count}."
+                      f"ERRO: trecho '{description}' encontrado {count} vezes."
                   )
               code = code.replace(old, new, 1)
 
@@ -68,7 +72,7 @@ jobs:
               """import androidx.compose.ui.text.input.KeyboardType
           import androidx.compose.ui.text.input.TextFieldValue
           import androidx.compose.ui.text.TextRange""",
-              "imports do campo"
+              "imports"
           )
 
           replace_once(
@@ -90,7 +94,7 @@ jobs:
                   else -> timeDigits.substring(0, 2) + ":" + timeDigits.substring(2)
               }""",
               "",
-              "formatacao antiga do horario"
+              "formatacao antiga"
           )
 
           replace_once(
@@ -147,8 +151,7 @@ jobs:
           )
 
           path.write_text(code, encoding="utf-8")
-          print("CORRECAO APLICADA:", path)
-          print("Campo agora controla o cursor durante a digitacao.")
+          print("Correcao do cursor aplicada:", path)
           PY
 
       - name: Localizar projeto Android
@@ -167,6 +170,7 @@ jobs:
           DIR=$(dirname "$SETTINGS")
           echo "dir=$DIR" >> "$GITHUB_OUTPUT"
           echo "Projeto encontrado: $DIR"
+          ls -la "$DIR"
 
       - name: Compilar APK
         env:
@@ -174,14 +178,7 @@ jobs:
         shell: bash
         run: |
           cd "$PROJECT_DIR"
-
-          if [ ! -f gradlew ]; then
-            echo "ERRO: Gradle Wrapper nao encontrado."
-            exit 1
-          fi
-
-          chmod +x gradlew
-          ./gradlew --no-daemon clean assembleDebug
+          gradle --no-daemon clean assembleDebug
 
       - name: Verificar APK
         env:
