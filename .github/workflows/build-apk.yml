@@ -1,0 +1,43 @@
+
+name: Gerar APK Android
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Compilar Registro de Ponto
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Baixar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Extrair projeto
+        run: |
+          mkdir -p projeto
+          unzip -o Registro-de-Ponto-v9.zip -d projeto
+
+      - name: Compilar aplicativo
+        run: |
+          cd projeto/RegistroDePonto
+          gradle assembleDebug
+
+      - name: Disponibilizar APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Registro-de-Ponto-APK
+          path: projeto/RegistroDePonto/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
