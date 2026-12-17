@@ -36,50 +36,119 @@ jobs:
             exit 1
           fi
 
-          echo "ZIP encontrado: $ZIP"
           mkdir -p projeto
           unzip -oq "$ZIP" -d projeto
+          echo "ZIP extraido: $ZIP"
 
-      - name: Corrigir cursor do horario
+      - name: Corrigir campo e cursor do horario
         shell: bash
         run: |
           python3 <<'PY'
           from pathlib import Path
-          import re
-          import sys
 
-          arquivos = list(Path("projeto").rglob("MainActivity.kt"))
+          files = list(Path("projeto").rglob("MainActivity.kt"))
+          if not files:
+              raise SystemExit("ERRO: MainActivity.kt nao encontrado.")
 
-          if not arquivos:
-              sys.exit("ERRO: MainActivity.kt nao encontrado.")
+          path = files[0]
+          code = path.read_text(encoding="utf-8")
 
-          arquivo = arquivos[0]
-          codigo = arquivo.read_text(encoding="utf-8")
+          def replace_once(old, new, description):
+              global code
+              count = code.count(old)
+              if count != 1:
+                  raise SystemExit(
+                      f"ERRO: trecho '{description}' deveria aparecer uma vez; "
+                      f"encontrado: {count}."
+                  )
+              code = code.replace(old, new, 1)
 
-          print("Arquivo encontrado:", arquivo)
-
-          padrao = r"selection\s*=\s*TextRange\s*\([^)]*\)"
-          codigo_novo, quantidade = re.subn(
-              padrao,
-              "selection = TextRange(formatted.length)",
-              codigo,
-              count=1
+          replace_once(
+              "import androidx.compose.ui.text.input.KeyboardType",
+              """import androidx.compose.ui.text.input.KeyboardType
+          import androidx.compose.ui.text.input.TextFieldValue
+          import androidx.compose.ui.text.TextRange""",
+              "imports do campo"
           )
 
-          if quantidade != 1:
-              print("ERRO: Nao encontrei a posicao do cursor.")
-              linhas = codigo.splitlines()
-              for i, linha in enumerate(linhas):
-                  if "timeField" in linha or "TextRange" in linha or "onValueChange" in linha:
-                      inicio = max(0, i - 3)
-                      fim = min(len(linhas), i + 5)
-                      print(f"\n--- Linhas {inicio + 1} a {fim} ---")
-                      for j in range(inicio, fim):
-                          print(f"{j + 1}: {linhas[j]}")
-              sys.exit(1)
+          replace_once(
+              """    var timeDigits by remember(date) { mutableStateOf(LocalTime.now().format(DateTimeFormatter.ofPattern("HHmm"))) }""",
+              """    var timeField by remember(date) {
+                  mutableStateOf(
+                      TextFieldValue(
+                          LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
+                      )
+                  )
+              }
+              val timeDigits = timeField.text.filter { it in '0'..'9' }.take(4)""",
+              "estado do horario"
+          )
 
-          arquivo.write_text(codigo_novo, encoding="utf-8")
-          print("SUCESSO: Posicao do cursor atualizada.")
+          replace_once(
+              """    val formattedTime = when {
+                  timeDigits.length <= 2 -> timeDigits
+                  else -> timeDigits.substring(0, 2) + ":" + timeDigits.substring(2)
+              }""",
+              "",
+              "formatacao antiga do horario"
+          )
+
+          replace_once(
+              """        OutlinedTextField(
+                      value = formattedTime,
+                      onValueChange = { entered -> timeDigits = entered.filter { it in '0'..'9' }.take(4) },
+                      label = { Text("Horário (somente números)") },
+                      placeholder = { Text("Ex.: 1212 = 12:12") },
+                      modifier = Modifier.fillMaxWidth(),
+                      singleLine = true,
+                      keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                  )""",
+              """        OutlinedTextField(
+                      value = timeField,
+                      onValueChange = { entered ->
+                          val digitsBeforeCursor = entered.text
+                              .take(entered.selection.start.coerceIn(0, entered.text.length))
+                              .count { it in '0'..'9' }
+
+                          val candidate = entered.text
+                              .filter { it in '0'..'9' }
+                              .take(4)
+
+                          val hourValid = candidate.length < 2 ||
+                              (candidate.substring(0, 2).toIntOrNull() ?: 99) in 0..23
+
+                          val minuteValid = candidate.length < 4 ||
+                              (candidate.substring(2, 4).toIntOrNull() ?: 99) in 0..59
+
+                          if (hourValid && minuteValid) {
+                              val formatted = when {
+                                  candidate.length <= 2 -> candidate
+                                  else -> candidate.substring(0, 2) + ":" + candidate.substring(2)
+                              }
+
+                              val cursor = (
+                                  digitsBeforeCursor +
+                                      if (digitsBeforeCursor >= 2) 1 else 0
+                                  ).coerceIn(0, formatted.length)
+
+                              timeField = TextFieldValue(
+                                  text = formatted,
+                                  selection = TextRange(cursor)
+                              )
+                          }
+                      },
+                      label = { Text("Horário (somente números)") },
+                      placeholder = { Text("Ex.: 1212 = 12:12") },
+                      modifier = Modifier.fillMaxWidth(),
+                      singleLine = true,
+                      keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                  )""",
+              "campo de horario"
+          )
+
+          path.write_text(code, encoding="utf-8")
+          print("CORRECAO APLICADA:", path)
+          print("Campo agora controla o cursor durante a digitacao.")
           PY
 
       - name: Localizar projeto Android
